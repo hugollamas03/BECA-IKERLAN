@@ -18,18 +18,23 @@ env/
 /schedulers/
 
 # ==========================================
-# EDA ANTIGUO
+# ANTIGUO
 # ==========================================
 
 /eda/
+analisis/eda_thermal/
+analisis/before_thermal/
 
 # ==========================================
 # RESULTADOS
 # ==========================================
 
 /analisis/figuras
-/analisis/conclusiones 
+/analisis/figuras_thermal
+/analisis/conclusiones
+/analisis/conclusiones_thermal 
 /analisis/informes
+/analisis/informes_thermal
 /Week 3/figuras
 /Week 3/informe_inspeccion.txt
 
