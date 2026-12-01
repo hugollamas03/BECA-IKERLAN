@@ -63,6 +63,16 @@ def construir_resumen(canal):
 # Comparacion con la hoja de resumen de Arbin + informe de anomalias
 # ----------------------------------------------------------------------------
 def informe_anomalias(r, arbin):
+    if arbin is None or arbin.empty or "Cycle_Index" not in arbin.columns:
+        # Sin StatisticsByCycle utilizable: solo se pueden marcar las incidencias del propio canal
+        motivos = [(k, "ciclo incompleto (ultimo, sin step de cierre)") for k in r.index[~r["completo"]]]
+        motivos += [(k, "retroceso de Test_Time") for k in r.index[r["retroceso_tiempo"]]]
+        motivos += [(k, "pausa larga en Date_Time") for k in r.index[r["pausa_larga"]]]
+        df = pd.DataFrame(motivos, columns=["Cycle_Index", "motivo"]).sort_values(["Cycle_Index", "motivo"])
+        df["Cycle_Index"] = df["Cycle_Index"].astype(int)
+        df["Q_desc_canal_Ah"] = r["Q_desc_Ah"].reindex(df["Cycle_Index"]).values
+        df["Q_carga_canal_Ah"] = r["Q_carga_Ah"].reindex(df["Cycle_Index"]).values
+        return df.reset_index(drop=True)
     a = arbin.drop_duplicates("Cycle_Index", keep="last").set_index("Cycle_Index")
     comun = r.index.intersection(a.index)
     step_habitual = a["Step_Index"].mode().iloc[0]
@@ -112,6 +122,13 @@ def recortar_resumen(r, arbin):
     return r.loc[r.index <= ultimo].copy(), omitidos
 
 
+def recortar_incompleto(r):
+    """Para las celdas 'thermal limited': omite el ciclo final incompleto (el del evento termico: termina en el
+    reposo de 5 h, sin descarga). Se usa cuando no hay que fiarse de StatisticsByCycle de Arbin."""
+    omitidos = [int(k) for k in r.index[~r["completo"]]]
+    return r.loc[r["completo"]].copy(), omitidos
+
+
 # ----------------------------------------------------------------------------
 # FEC (full equivalent cycles): FEC_n = (1 / C_nom) * sum_{i<=n} Q_desc,i
 # C_nom de cada celda = media de la capacidad de descarga de sus primeros N ciclos
@@ -124,6 +141,7 @@ def capacidad_nominal(r, n=None):
 def fec(r, c_nom):
     return r["Q_desc_Ah"].fillna(0).cumsum() / c_nom
 
+
 # ----------------------------------------------------------------------------
 # Energia: retencion de capacidad, energia acumulada y ratio E/Q
 # E/Q = (E_i/Q_i) / (E_0/Q_0) = tension media normalizada a su valor inicial
@@ -135,8 +153,8 @@ def referencias_capacidad(r):
     n = getattr(cfg, "N_CICLOS_REF", 5)
     return {"nominal": getattr(cfg, "CAP_NOMINAL_AH", 1.5),
             "celda": float(r.loc[r.index <= n, "Q_desc_Ah"].mean())}
- 
- 
+
+
 def agregar_energia(r):
     """Copia del resumen por ciclo con columnas nuevas: energia acumulada, tension media,
     retencion y perdida de capacidad (dos referencias) y E/Q normalizado (carga y descarga)."""
@@ -144,15 +162,15 @@ def agregar_energia(r):
     n = getattr(cfg, "N_CICLOS_REF", 5)
     ini = out.index <= n
     refs = referencias_capacidad(out)
- 
+
     out["E_desc_acum_kWh"] = out["E_desc_Wh"].fillna(0).cumsum() / 1000
     out["V_med_desc"] = out["E_desc_Wh"] / out["Q_desc_Ah"].where(out["Q_desc_Ah"] > 0)
     out["V_med_carga"] = out["E_carga_Wh"] / out["Q_carga_Ah"].where(out["Q_carga_Ah"] > 0)
- 
+
     for clave, ref in refs.items():
         out[f"ret_{clave}_%"] = 100 * out["Q_desc_Ah"] / ref
         out[f"perdida_{clave}_%"] = 100 - out[f"ret_{clave}_%"]       # = 100 * (1 - Q / Q_ref)
- 
+
     # Tension media de referencia = media de E / media de Q en los primeros N ciclos
     v0_desc = out.loc[ini, "E_desc_Wh"].mean() / out.loc[ini, "Q_desc_Ah"].mean()
     v0_carga = out.loc[ini, "E_carga_Wh"].mean() / out.loc[ini, "Q_carga_Ah"].mean()
